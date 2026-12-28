@@ -8,30 +8,50 @@ import Network
 struct ProxyEndpoint {
     let host: String
     let port: UInt16
-    let pinnedIP: String?
+    /// All endpoint IPv4s resolved and pinned before tunnel routes apply.
+    /// Anti-censorship ladder (client-side only): if one endpoint IP is
+    /// blocked/unreachable, the relay tries the next pinned IP. The
+    /// endpoint hostname:port is fixed by the API, so no alternate port
+    /// or protocol can be invented here.
+    let pinnedIPs: [String]
+    var pinnedIP: String? { pinnedIPs.first }
 
     init?(urlString: String) {
         guard let url = URL(string: urlString), let host = url.host else { return nil }
         self.host = host
         self.port = UInt16(url.port ?? 443)
-        self.pinnedIP = Self.resolveIPv4(host)
+        self.pinnedIPs = Self.resolveIPv4s(host)
     }
 
-    static func resolveIPv4(_ host: String) -> String? {
+    static func resolveIPv4s(_ host: String) -> [String] {
         var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM,
                              ai_protocol: 0, ai_addrlen: 0, ai_canonname: nil,
                              ai_addr: nil, ai_next: nil)
         var res: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return nil }
+        guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return [] }
         defer { freeaddrinfo(res) }
-        var addr = first.pointee.ai_addr.pointee
-        var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-        let sa = withUnsafePointer(to: &addr) {
-            UnsafeRawPointer($0).assumingMemoryBound(to: sockaddr_in.self)
+        var out: [String] = []
+        var node: UnsafeMutablePointer<addrinfo>? = first
+        while let cur = node {
+            var addr = cur.pointee.ai_addr.pointee
+            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            let sa = withUnsafePointer(to: &addr) {
+                UnsafeRawPointer($0).assumingMemoryBound(to: sockaddr_in.self)
+            }
+            var inAddr = sa.pointee.sin_addr
+            if inet_ntop(AF_INET, &inAddr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                let ip = String(cString: buf)
+                // Never pin hev mapdns fake (100.64.0.0/10) or TUN
+                // (198.18.0.0/15) addresses.
+                let parts = ip.split(separator: ".").compactMap { Int($0) }
+                let fake = parts.count == 4
+                    && ((parts[0] == 100 && (parts[1] & 0xc0) == 0x40)
+                        || (parts[0] == 198 && (parts[1] & 0xfe) == 0x12))
+                if !fake && !out.contains(ip) { out.append(ip) }
+            }
+            node = cur.pointee.ai_next
         }
-        var inAddr = sa.pointee.sin_addr
-        guard inet_ntop(AF_INET, &inAddr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
-        return String(cString: buf)
+        return out
     }
 }
 
@@ -125,11 +145,13 @@ final class SocksRelay {
 
     // MARK: - Upstream TLS CONNECT
 
-    private func connectUpstream(client: NWConnection, host: String, port: UInt16) {
+    private func connectUpstream(client: NWConnection, host: String, port: UInt16,
+                                 ipIndex: Int = 0) {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, endpoint.host)
         let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
-        let targetHost = endpoint.pinnedIP ?? endpoint.host
+        let targetHost = ipIndex < endpoint.pinnedIPs.count
+            ? endpoint.pinnedIPs[ipIndex] : endpoint.host
         let upstream = NWConnection(
             host: NWEndpoint.Host(targetHost),
             port: NWEndpoint.Port(rawValue: endpoint.port)!,
@@ -152,8 +174,17 @@ final class SocksRelay {
                         }
                     }
                 })
-            case .failed, .cancelled:
-                self.reply(client, code: 0x05)
+            case .failed:
+                // Anti-censorship: try the next pinned endpoint IP
+                // before giving up on this connection.
+                if ipIndex + 1 < self.endpoint.pinnedIPs.count {
+                    self.connectUpstream(client: client, host: host,
+                                         port: port, ipIndex: ipIndex + 1)
+                } else {
+                    self.reply(client, code: 0x05)
+                }
+            case .cancelled:
+                break
             default: break
             }
         }
