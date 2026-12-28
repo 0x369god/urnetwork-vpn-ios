@@ -14,6 +14,8 @@ workflows:
         script: xcodegen generate
       - name: Build unsigned
         script: |
+          ls -la Frameworks/ || true
+          find Frameworks -maxdepth 2 | head -30
           xcodebuild -project URnetworkVPN.xcodeproj \
             -scheme URnetworkVPN \
             -configuration Release \
@@ -22,6 +24,7 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            FRAMEWORK_SEARCH_PATHS="$(inherited) $(pwd)/Frameworks" \
             build
       - name: Package IPA
         script: |
