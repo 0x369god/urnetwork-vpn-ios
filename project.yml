@@ -57,4 +57,6 @@ targets:
         # or by the GitHub Actions workflow. If it is missing the extension
         # still compiles and reports a clear error at runtime.
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Frameworks
-        OTHER_LDFLAGS: $(inherited) -weak_framework HevSocks5Tunnel
+    dependencies:
+      - framework: Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
