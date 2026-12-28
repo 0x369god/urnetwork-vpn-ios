@@ -1,0 +1,60 @@
+# XcodeGen spec — run `xcodegen generate` to (re)create URnetworkVPN.xcodeproj
+name: URnetworkVPN
+options:
+  bundleIdPrefix: com.urnetwork
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  URnetworkVPN:
+    type: application
+    platform: iOS
+    sources:
+      - URnetworkVPN
+      - Shared
+    entitlements:
+      path: URnetworkVPN/URnetworkVPN.entitlements
+    info:
+      path: URnetworkVPN/Info.plist
+      properties:
+        CFBundleDisplayName: URnetwork VPN
+        UILaunchStoryboardName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.urnetwork.vpn
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PacketTunnel
+      - Shared
+    entitlements:
+      path: PacketTunnel/PacketTunnel.entitlements
+    info:
+      path: PacketTunnel/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.urnetwork.vpn.PacketTunnel
+        SKIP_INSTALL: true
+        # HevSocks5Tunnel.xcframework is built by scripts/fetch-hev.sh (Mac)
+        # or by the GitHub Actions workflow. If it is missing the extension
+        # still compiles and reports a clear error at runtime.
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Frameworks
+        OTHER_LDFLAGS: $(inherited) -weak_framework HevSocks5Tunnel
