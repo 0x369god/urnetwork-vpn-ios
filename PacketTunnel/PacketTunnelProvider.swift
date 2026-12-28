@@ -27,8 +27,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
         ipv4.includedRoutes = [NEIPv4Route.default()]
         // Keep the proxy endpoint itself out of the tunnel (loop protection).
-        if let ip = endpoint.pinnedIP {
-            ipv4.excludedRoutes = [NEIPv4Route(destinationAddress: ip, subnetMask: "255.255.255.255")]
+        if !endpoint.pinnedIPs.isEmpty {
+            ipv4.excludedRoutes = endpoint.pinnedIPs.map {
+                NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255")
+            }
         }
         settings.ipv4Settings = ipv4
         settings.dnsSettings = NEDNSSettings(servers: ["198.18.0.2"])
