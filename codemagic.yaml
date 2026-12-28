@@ -24,7 +24,7 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            FRAMEWORK_SEARCH_PATHS="$(inherited) $(pwd)/Frameworks" \
+            FRAMEWORK_SEARCH_PATHS='$(pwd)/Frameworks/HevSocks5Tunnel.xcframework/ios-arm64 $(pwd)/Frameworks' \
             build
       - name: Package IPA
         script: |
